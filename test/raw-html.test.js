@@ -152,6 +152,40 @@ test('raw html: a script warning skips <style> text in an html fence but not in 
   assert.equal(svgStyle.stats.htmlWarnings.length, 1);
 });
 
+// ── Markdown swallowed by an HTML block ──
+// A line of Markdown structure inside an HTML block shows as raw text with its markup (CommonMark: the block runs to a blank
+// line), the pit behind the am-intro one-line lead-in pattern. The page is written, so each line is an html warning.
+test('html warning: Markdown after an unclosed HTML line is swallowed and warned, line numbers are the draft file lines', () => {
+  const table = renderDoc('---\ntitle: t\n---\n\n## A T\n\n<div class="am-intro am-md"><p>x</p></div>\n| a | b |\n|---|---|\n| 1 | 2 |\n');
+  assert.deepEqual(table.stats.htmlWarnings, [
+    { line: 8, message: 'this Markdown line is inside an HTML block, so it shows as raw text: put a blank line after the HTML' },
+    { line: 10, message: 'this Markdown line is inside an HTML block, so it shows as raw text: put a blank line after the HTML' },
+  ]);
+  const bold = renderDoc('## A T\n### T\n<div class="am-intro am-md"><p>x</p></div>\n**P0｜cut the path**\n\n1. step\n');
+  assert.deepEqual(bold.stats.htmlWarnings, [{ line: 4, message: 'this Markdown line is inside an HTML block, so it shows as raw text: put a blank line after the HTML' }]);
+  const list = renderDoc('## A T\n<div class="am-intro"><p>x</p></div>\n1. one\n2. two\n');
+  assert.equal(list.stats.htmlWarnings.length, 2);
+  // and the page itself really did swallow them: no table, no strong, the markup shows as text
+  assert.equal(table.html.includes('<table>'), false);
+  assert.match(table.html, /\| a \| b \|/);
+  assert.equal(bold.html.includes('<strong>P0'), false);
+});
+
+test('html warning: a blank line after the HTML, a raw-HTML block and plain prose give no warning', () => {
+  for (const body of [
+    '<div class="am-intro am-md"><p>x</p></div>\n\n| a | b |\n|---|---|\n| 1 | 2 |',
+    '<div class="am-intro am-md"><p>x</p></div>\n\n**P0｜cut**\n\n1. a',
+    '<pre>\n| a |\n| b |\n</pre>\n\n| ok | b |\n|---|---|',
+    '<div>\nx\n</div>\n\n| a | b |\n|---|---|',
+    '| a | b |\n|---|---|\n| 1 | 2 |',
+    'prose with **bold** inline\n\n<table>\n<tr><td>| not | a |</td></tr>\n</table>',
+    '<details>\n<summary>t</summary>\n</details>\n\n| a | b |\n|---|---|',
+  ]) {
+    const r = renderDoc(`## A T\n${body}\n`);
+    assert.deepEqual(r.stats.htmlWarnings, [], body);
+  }
+});
+
 // ── attributes ──
 test('raw html: event handlers are removed from a kept tag, everything else stays', () => {
   assert.equal(page('<span onclick="x()">s</span>'), '<p><span>s</span></p>');

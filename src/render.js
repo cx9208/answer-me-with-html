@@ -1,6 +1,6 @@
 // Draft → single-file HTML. Pipeline: parse → STE lint → render panels (markdown / components / raw) → apply template → inline CSS and runtime.
 
-import { parseDocLoose, ParseError, raiseAll, applyOverrides, CHOICES } from './parse.js';
+import { parseDocLoose, ParseError, raiseAll, applyOverrides, CHOICES, swallowedMarkdown } from './parse.js';
 import { md, collectHtmlNotes } from './markdown.js';
 import { COMPONENTS, RAW_LANGS, ComponentError } from './components/index.js';
 import { TEMPLATES } from './templates/index.js';
@@ -108,9 +108,22 @@ function renderBlock(b, ctx) {
   const { result, notes } = collectHtmlNotes(() => (b.type === 'md' ? `<div class="am-md">${md(b.text, { ui: ctx.ui, interactive: !ctx.video })}</div>` : renderFence(b, ctx)), { math: !ctx.video });
   noteHtml(b, notes.filter((n) => !n.math), ctx);
   noteMath(b, notes.filter((n) => n.math), ctx);
+  noteSwallowed(b, ctx);
   const out = embedImages(b, result, ctx);
   noteRemoteImages(b, out, ctx);
   return out;
+}
+
+// A Markdown structure line inside an HTML block renders as raw text with its markup showing (see swallowedMarkdown in
+// src/parse.js); the page is written, so this is an html warning with the blank-line fix, not an error.
+function noteSwallowed(block, ctx) {
+  if (block.type !== 'md' || !ctx.stats.htmlWarnings) return;
+  for (const at of swallowedMarkdown(block.text)) {
+    ctx.stats.htmlWarnings.push({
+      line: block.line + at,
+      message: 'this Markdown line is inside an HTML block, so it shows as raw text: put a blank line after the HTML',
+    });
+  }
 }
 
 // Each remote image of one block, with the draft line that names it. The page blocks remote content (src/csp.js), so the image would be blank.

@@ -251,6 +251,36 @@ function htmlLines(lines) {
   });
 }
 
+// A Markdown structure line (a table row, a heading, a list item, a lead-in bold label) that sits inside an HTML block is not
+// parsed: CommonMark reads the block as raw HTML up to a blank line, so the line shows with its markup as text (#the pit behind
+// the am-intro pattern: a draft puts a one-line lead-in <div> above a table and forgets the blank line). A <pre>/<script>/<style>/
+// <textarea> block holds what its author wrote on purpose, so its lines are not reported. A delimiter row is a table's own syntax,
+// not content; the row above it already names the problem.
+const MD_STRUCTURE = /^\s*(?:\|.*\||#{1,6}\s|[-*+]\s|(?:\d+[.)])\s|\*\*[^*]+\*\*|>\s)/;
+const DELIMITER_ONLY = /^\s*\|?[\s:|-]+\|?\s*$/;
+
+// The 0-based lines of one Markdown block whose content an HTML block swallows, with the blank-line fix the render needs.
+export function swallowedMarkdown(text) {
+  const lines = String(text ?? '').split('\n');
+  const out = [];
+  let mode = null; // null | 'html' (to the next blank line) | { close, raw } (a raw-HTML block, not reported)
+  lines.forEach((line, i) => {
+    if (mode) {
+      if (!line.trim()) { mode = null; return; }
+      if (mode.close && mode.close.test(line)) { mode = null; return; }
+      if (!mode.raw && MD_STRUCTURE.test(line) && !DELIMITER_ONLY.test(line)) out.push(i);
+      return;
+    }
+    const raw = line.match(RAW_HTML_BLOCK);
+    if (raw) {
+      if (!new RegExp(`</${raw[1]}>\\s*$`, 'i').test(line)) mode = { close: new RegExp(`</${raw[1]}>`, 'i'), raw: true };
+      return;
+    }
+    if (HTML_BLOCK.test(line)) mode = 'html';
+  });
+  return out;
+}
+
 // Every table problem of one Markdown block, as ParseErrors.
 function checkTables(lines, first) {
   const html = htmlLines(lines);
